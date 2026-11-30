@@ -10,10 +10,6 @@ require("dotenv").config({ path: "../.env" }); // if .env is in parent folder
 
 
 // Twilio client setup
-console.log("SID:", process.env.TWILIO_ACCOUNT_SID);
-console.log("TOKEN:", process.env.TWILIO_AUTH_TOKEN);
-console.log("PHONE:", process.env.TWILIO_PHONE_NUMBER);
-
 const client = twilio(
   process.env.TWILIO_ACCOUNT_SID,
   process.env.TWILIO_AUTH_TOKEN
@@ -181,8 +177,6 @@ exports.verifyOtp = async (req, res) => {
     }
 
     // Generate JWT
-    console.log("JWT_SECRET check:", process.env.JWT_SECRET);
-
     const token = jwt.sign(
       { id: user.id, phoneNumber: user.phoneNumber, role: user.role },
       process.env.JWT_SECRET,
