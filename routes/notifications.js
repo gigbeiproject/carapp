@@ -2,6 +2,8 @@ const express = require("express");
 const db = require("../config/db"); // ✅ your MySQL connection file
 const axios = require("axios");
 const { protect } = require("../middleware/auth");
+const { adminOnly } = require("../middleware/authMiddlewareAdmin");
+const { publicBroadcasts } = require("../controllers/admin/notificationController");
 
 
 const router = express.Router();
@@ -48,7 +50,8 @@ router.post("/register-device", protect, async (req, res) => {
 /**
  * 2️⃣ Send notification to single device
  */
-router.post("/send-notification", async (req, res) => {
+// Admin-only: these were open to anyone, letting any caller push to users.
+router.post("/send-notification", protect, adminOnly, async (req, res) => {
   const { to, title, body } = req.body;
 
   if (!to || !to.startsWith("ExponentPushToken")) {
@@ -85,7 +88,7 @@ router.post("/send-notification", async (req, res) => {
 /**
  * 3️⃣ Send notification to all users (optional)
  */
-router.post("/send-notification-to-all", async (req, res) => {
+router.post("/send-notification-to-all", protect, adminOnly, async (req, res) => {
   const { title, body } = req.body;
 
   try {
@@ -123,5 +126,11 @@ router.post("/send-notification-to-all", async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+/**
+ * Latest admin broadcasts (public, read-only) — shown in the website's
+ * notifications bell.
+ */
+router.get("/broadcasts", publicBroadcasts);
 
 module.exports = router;

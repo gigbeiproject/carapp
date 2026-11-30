@@ -96,6 +96,12 @@ app.use("/chat", ChatRoute);
 
 app.use("/api/notification", notifications);
 
+// Identity verification (automatic KYC)
+app.use("/api/kyc", require("../routes/kycRoutes"));
+
+// Private files (signed links only)
+app.use("/api/files", require("../routes/filesRoutes"));
+
 
 
 

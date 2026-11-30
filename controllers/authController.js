@@ -2,7 +2,8 @@ const db = require("../config/db");
 const jwt = require("jsonwebtoken");
 const { v4: uuidv4 } = require("uuid");
 const twilio = require("twilio");
-const s3 = require("../config/s3"); // your S3 upload config
+const { savePrivate } = require("../utils/privateFiles");
+const uploadFile = require("../utils/uploadFile");
 const axios = require("axios");
 
 require("dotenv").config({ path: "../.env" }); // if .env is in parent folder
@@ -171,7 +172,7 @@ exports.verifyOtp = async (req, res) => {
       // New user → register
       const id = uuidv4();
       await db.execute(
-        "INSERT INTO users (id, phoneNumber, role) VALUES (?, ?, ?)",
+        "INSERT INTO users (id, phoneNumber, role, updatedAt) VALUES (?, ?, ?, NOW())",
         [id, phoneNumber, "USER"]
       );
       user = { id, phoneNumber, role: "USER" };
@@ -233,6 +234,16 @@ exports.getProfile = async (req, res) => {
     );
     user.notification = tokens.length > 0; // true = notification ON, false = OFF
 
+    // Verification state for the app/website (NOT_VERIFIED | VERIFYING | VERIFIED).
+    try {
+      const kyc = await require("./kycController").statusPayload(userId);
+      user.identityVerificationStatus = kyc.status;
+      user.documentsSubmittedForReview = kyc.status === "VERIFYING";
+      user.verificationMethod = kyc.method;
+    } catch (kycErr) {
+      console.error("Profile KYC status failed:", kycErr.message);
+    }
+
     res.json({ success: true, user });
 
   } catch (error) {
@@ -272,20 +283,9 @@ exports.updateProfile = async (req, res) => {
 
     // ✅ Upload S3 image
     if (req.file) {
-      const fileKey = `profileImages/${uuidv4()}_${req.file.originalname}`;
-
-      const uploadResult = await s3
-        .upload({
-          Bucket: process.env.S3_BUCKET,
-          Key: fileKey,
-          Body: req.file.buffer,
-          ContentType: req.file.mimetype,
-        })
-        .promise();
-
-      // ❗ Correct field name: profilePic
+      const profileUrl = await uploadFile(req.file, "profileImages");
       fields.push("profilePic = ?");
-      values.push(uploadResult.Location);
+      values.push(profileUrl);
     }
 
     values.push(userId);
@@ -411,21 +411,8 @@ exports.uploadDocuments = async (req, res) => {
     const fields = [];
     const values = [];
 
-    // Helper function to upload to S3
-    const uploadToS3 = async (file, folder) => {
-      const fileKey = `${folder}/${uuidv4()}_${file.originalname}`;
-
-      const uploadResult = await s3
-        .upload({
-          Bucket: process.env.S3_BUCKET,
-          Key: fileKey,
-          Body: file.buffer,
-          ContentType: file.mimetype,
-        })
-        .promise();
-
-      return uploadResult.Location;
-    };
+    // Documents are private: stored on the server, served only through signed links.
+    const uploadToS3 = (file, folder) => savePrivate(file, folder); // returns a key, e.g. documents/....jpg
 
     // 1️⃣ Driving License Front
     if (req.files.drivingLicenseImg) {
@@ -467,6 +454,9 @@ exports.uploadDocuments = async (req, res) => {
     // Update DB
     const sql = `UPDATE users SET ${fields.join(", ")} WHERE id = ?`;
     await db.execute(sql, values);
+
+    // Manual verification: hand over to the admin for review.
+    await require("./kycController").markManualSubmitted(userId);
 
     // Fetch updated user docs
     const [updatedUser] = await db.execute(

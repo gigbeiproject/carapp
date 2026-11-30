@@ -1,7 +1,7 @@
 const db = require("../config/db");
-const s3 = require("../config/s3");
+
 const { v4: uuidv4 } = require("uuid");
-const uploadToS3 = require("../config/uploadToS3");
+const uploadFile = require("../utils/uploadFile");
 
 // Upload to S3
 
@@ -128,7 +128,7 @@ exports.createListing = async (req, res) => {
     if (req.files?.carImages) {
       for (const file of req.files.carImages) {
         if (!file.buffer) continue;
-        const imageUrl = await uploadToS3(file, "car-images");
+        const imageUrl = await uploadFile(file, "car-images");
         await connection.execute(
           "INSERT INTO car_images (carId, imagePath) VALUES (?, ?)",
           [carId, imageUrl]
@@ -146,7 +146,7 @@ exports.createListing = async (req, res) => {
 
         if (type === "video" && !file.mimetype.startsWith("video/")) continue;
 
-        const docUrl = await uploadToS3(file, "car-documents");
+        const docUrl = await uploadFile(file, "car-documents");
         await connection.execute(
           "INSERT INTO car_documents (carId, type, filePath) VALUES (?, ?, ?)",
           [carId, type, docUrl]
@@ -642,7 +642,7 @@ exports.updateCar = async (req, res) => {
     if (req.files && req.files.carImages) {
       for (let file of req.files.carImages) {
         // uploadToS3(file, folder) takes the multer file and returns the URL
-        const imageUrl = await uploadToS3(file, "car-images");
+        const imageUrl = await uploadFile(file, "car-images");
         await connection.execute(
           `INSERT INTO car_images (carId, imagePath) VALUES (?, ?)`,
           [id, imageUrl]
@@ -656,7 +656,7 @@ exports.updateCar = async (req, res) => {
       for (let type of docTypes) {
         if (req.files[type]) {
           for (let file of req.files[type]) {
-            const docUrl = await uploadToS3(file, "car-documents");
+            const docUrl = await uploadFile(file, "car-documents");
             await connection.execute(
               `INSERT INTO car_documents (carId, type, filePath) VALUES (?, ?, ?)`,
               [id, type, docUrl]

@@ -1,0 +1,35 @@
+-- Identity verification records (controllers/kycController.js). Created
+-- automatically on first use; running this file is optional.
+-- The full Aadhaar number is never stored, only its last 4 digits.
+CREATE TABLE IF NOT EXISTS user_kyc (
+  userId VARCHAR(191) NOT NULL PRIMARY KEY,
+  method ENUM('AUTO','MANUAL') NULL,
+  status ENUM('NOT_STARTED','IN_PROGRESS','VERIFIED','MANUAL_REVIEW') NOT NULL DEFAULT 'NOT_STARTED',
+  reviewReason VARCHAR(255) NULL,
+  aadhaarLast4 CHAR(4) NULL,
+  aadhaarName VARCHAR(191) NULL,
+  aadhaarDob VARCHAR(10) NULL,
+  aadhaarGender VARCHAR(10) NULL,
+  aadhaarRefId VARCHAR(191) NULL,
+  aadhaarPendingLast4 CHAR(4) NULL,
+  aadhaarOtpCount INT NOT NULL DEFAULT 0,
+  aadhaarOtpWindowAt DATETIME NULL,
+  aadhaarVerifiedAt DATETIME NULL,
+  dlNumber VARCHAR(32) NULL,
+  dlName VARCHAR(191) NULL,
+  dlDob VARCHAR(10) NULL,
+  dlValidTill VARCHAR(10) NULL,
+  dlClasses VARCHAR(255) NULL,
+  dlAttemptCount INT NOT NULL DEFAULT 0,
+  dlAttemptWindowAt DATETIME NULL,
+  dlVerifiedAt DATETIME NULL,
+  provider VARCHAR(32) NULL,
+  verifiedAt DATETIME NULL,
+  digilockerRequestId VARCHAR(64) NULL,
+  digilockerState CHAR(32) NULL,
+  digilockerReturnUrl VARCHAR(500) NULL,
+  pendingDlNumber VARCHAR(32) NULL,
+  createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_kyc_digilocker_state (digilockerState)
+);

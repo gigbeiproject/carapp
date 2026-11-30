@@ -1,5 +1,6 @@
 const db = require("../../config/db");
 const { sendPushToUser } = require("../../utils/pushNotification");
+const { signedUrl } = require("../../utils/privateFiles");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const { parsePagination, buildPaginationMeta } = require("../../utils/pagination");
@@ -84,6 +85,11 @@ const { parsePagination, buildPaginationMeta } = require("../../utils/pagination
       hasDocuments: Number(u.hasDocuments),
       carsCount: Number(u.carsCount),
       bookingsCount: Number(u.bookingsCount),
+      // Documents are private: give the admin temporary links, not stored keys.
+      drivingLicenseImg: signedUrl(u.drivingLicenseImg),
+      drivingLicenseBackImg: signedUrl(u.drivingLicenseBackImg),
+      idProofImg: signedUrl(u.idProofImg),
+      idProofBackImg: signedUrl(u.idProofBackImg),
     }));
     const summaryOut = Object.fromEntries(Object.entries(summary).map(([k, v]) => [k, Number(v)]));
 
@@ -199,6 +205,9 @@ exports.updateUserVerification = async (req, res) => {
         message: "User not found",
       });
     }
+
+    // Keep the KYC record (auto/manual) in step with the admin's decision.
+    await require("../kycController").syncAdminDecision(id, isVerified);
 
     res.json({
       success: true,

@@ -1,17 +1,16 @@
 const db = require("../../config/db");
-const s3 = require("../../config/s3");
+
 const { v4: uuidv4 } = require("uuid");
 const axios = require("axios");
 const { sendPushToUser } = require("../../utils/pushNotification");
 // ✅ Helper: Upload file to S3
+const uploadFile = require("../../utils/uploadFile");
 const uploadToS3 = async (fileBuffer, fileName, folder = "bookings") => {
-  const params = {
-    Bucket: "carapprent",
-    Key: `${folder}/${Date.now()}-${uuidv4()}-${fileName}`,
-    Body: fileBuffer,
-  };
-  return await s3.upload(params).promise(); // Returns { Location: 'https://...' }
+  // Saved on the server now (was S3). Returns { Location } like before.
+  const url = await uploadFile({ buffer: fileBuffer, originalname: fileName }, folder);
+  return { Location: url };
 };
+
 
 // Older app versions (RN and early Flutter) appended every photo twice —
 // once as "files" and once as "prePhotos"/"dropPhotos" — and upload.any()

@@ -51,45 +51,82 @@ const isExpoToken = (t) => typeof t === "string" && t.startsWith("ExponentPushTo
 const stringifyData = (data = {}) =>
   Object.fromEntries(Object.entries(data).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
 
+/** Expo push, 100 per request (Expo's limit). Returns { success, failure }. */
 const sendExpo = async (tokens, { title, body, data }) => {
-  if (!tokens.length) return;
-  try {
-    await axios.post(
-      "https://exp.host/--/api/v2/push/send",
-      tokens.map((to) => ({ to, sound: "default", title, body, data })),
-      { headers: { Accept: "application/json", "Content-Type": "application/json" } }
-    );
-  } catch (err) {
-    console.error("Expo push failed:", err.response?.data || err.message);
+  const counts = { success: 0, failure: 0 };
+  for (let i = 0; i < tokens.length; i += 100) {
+    const batch = tokens.slice(i, i + 100);
+    try {
+      const res = await axios.post(
+        "https://exp.host/--/api/v2/push/send",
+        batch.map((to) => ({ to, sound: "default", title, body, data })),
+        { headers: { Accept: "application/json", "Content-Type": "application/json" } }
+      );
+      const tickets = Array.isArray(res.data?.data) ? res.data.data : [];
+      tickets.forEach((t) => (t.status === "ok" ? counts.success++ : counts.failure++));
+      counts.failure += Math.max(0, batch.length - tickets.length);
+    } catch (err) {
+      counts.failure += batch.length;
+      console.error("Expo push failed:", err.response?.data || err.message);
+    }
   }
+  return counts;
 };
 
+/** FCM push, 500 per request (Firebase's multicast limit). Returns { success, failure }. */
 const sendFcm = async (tokens, { title, body, data }) => {
-  if (!tokens.length || !initFirebase()) return;
-  try {
-    const result = await admin.messaging().sendEachForMulticast({
-      tokens,
-      notification: { title, body },
-      data: stringifyData(data),
-      android: { priority: "high", notification: { channelId: ANDROID_CHANNEL_ID, sound: "default" } },
-      apns: { payload: { aps: { sound: "default" } } },
-    });
+  const counts = { success: 0, failure: 0 };
+  if (!tokens.length) return counts;
+  if (!initFirebase()) return { success: 0, failure: tokens.length };
+  for (let i = 0; i < tokens.length; i += 500) {
+    const batch = tokens.slice(i, i + 500);
+    try {
+      const result = await admin.messaging().sendEachForMulticast({
+        tokens: batch,
+        notification: { title, body },
+        data: stringifyData(data),
+        android: { priority: "high", notification: { channelId: ANDROID_CHANNEL_ID, sound: "default" } },
+        apns: { payload: { aps: { sound: "default" } } },
+      });
+      counts.success += result.successCount;
+      counts.failure += result.failureCount;
 
-    // Drop tokens Firebase says are dead (app uninstalled / token rotated).
-    const dead = [];
-    result.responses.forEach((r, i) => {
-      const code = r.error?.code;
-      if (code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token") {
-        dead.push(tokens[i]);
-      } else if (r.error) {
-        console.error("FCM push error:", code, r.error.message);
+      // Drop tokens Firebase says are dead (app uninstalled / token rotated).
+      const dead = [];
+      result.responses.forEach((r, j) => {
+        const code = r.error?.code;
+        if (code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token") {
+          dead.push(batch[j]);
+        } else if (r.error) {
+          console.error("FCM push error:", code, r.error.message);
+        }
+      });
+      if (dead.length) {
+        await db.query(`DELETE FROM user_tokens WHERE expoPushToken IN (${dead.map(() => "?").join(",")})`, dead);
       }
-    });
-    if (dead.length) {
-      await db.query(`DELETE FROM user_tokens WHERE expoPushToken IN (${dead.map(() => "?").join(",")})`, dead);
+    } catch (err) {
+      counts.failure += batch.length;
+      console.error("FCM push failed:", err.message);
     }
+  }
+  return counts;
+};
+
+/**
+ * Send one notification to many device tokens (admin broadcasts).
+ * Never throws. Returns { devices, success, failure }.
+ */
+const sendPushToTokens = async (tokens, payload) => {
+  const unique = [...new Set(tokens.filter(Boolean))];
+  try {
+    const [expo, fcm] = await Promise.all([
+      sendExpo(unique.filter(isExpoToken), payload),
+      sendFcm(unique.filter((t) => !isExpoToken(t)), payload),
+    ]);
+    return { devices: unique.length, success: expo.success + fcm.success, failure: expo.failure + fcm.failure };
   } catch (err) {
-    console.error("FCM push failed:", err.message);
+    console.error("sendPushToTokens failed:", err.message);
+    return { devices: unique.length, success: 0, failure: unique.length };
   }
 };
 
@@ -116,4 +153,4 @@ const sendPushToUser = async (userId, payload) => {
   }
 };
 
-module.exports = { sendPushToUser, isExpoToken };
+module.exports = { sendPushToUser, sendPushToTokens, isExpoToken };
